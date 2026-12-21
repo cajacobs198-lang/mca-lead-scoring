@@ -204,6 +204,26 @@ def simulate_leads(n: int) -> pd.DataFrame:
                      ("revenue_volatility_pct",30), ("deposit_consistency_score",25)]:
         df.loc[np.random.choice(n, cnt, replace=False), col] = np.nan
 
+    # Project the simulated attributes onto the same contract as the API and loader.
+    df = df.rename(columns={
+        "created_at": "submitted_at", "lead_source": "iso_source",
+        "avg_monthly_receivables": "monthly_gross_receivables",
+        "requested_advance_amount": "advance_amount_requested",
+        "nsf_count_last_3mo": "nsf_count_3mo",
+        "negative_days_last_mo": "negative_balance_days_mo",
+        "num_prior_mcas": "prior_mca_count", "owner_fico_score": "owner_fico",
+        "days_since_submission": "days_since_application",
+    })
+    df["time_in_business_months"] = (yib * 12).astype(int)
+    df["industry_risk_tier"] = [
+        {"low": "A", "medium": "B", "high": "C"}.get(INDUSTRIES[i]["risk"], "D")
+        for i in industries
+    ]
+    df["mca_position"] = active_pos + 1
+    df["current_mca_balance"] = (avg_monthly_recv * active_pos * 0.35).round(2)
+    df["bank_statement_months"] = np.minimum(mo_with_bank, 3)
+    df["prior_default_flag"] = (payoff_beh == "defaulted").astype(int)
+
     # ~2.5% duplicates (ISO resubmissions)
     dupes = df.sample(75, random_state=77)
     df = pd.concat([df, dupes], ignore_index=True).reset_index(drop=True)
@@ -216,5 +236,5 @@ if __name__ == "__main__":
     df.to_csv(out, index=False)
     n_funded = int(df["funded"].sum())
     print(f"✓ Generated {len(df):,} MCA leads → {out}")
-    print(f"  Funded: {n_funded:,} ({n_funded/N:.1%} rate)")
+    print(f"  Funded: {n_funded:,} ({n_funded/len(df):.1%} rate)")
     print(f"  Columns ({len(df.columns)}): {list(df.columns)}")

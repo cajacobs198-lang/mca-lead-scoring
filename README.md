@@ -1,6 +1,6 @@
 # 💳 MCA Lead Scoring Engine
 
-> **AI-powered funding probability scoring for Merchant Cash Advance leads.**  
+> **Synthetic demonstration of funding probability scoring for Merchant Cash Advance leads.**
 > Built around real MCA underwriting signals: monthly receivables, bank statement health,  
 > FICO, stacking position, industry risk tier, and time-in-business milestones.
 
@@ -60,18 +60,29 @@ Raw CSV (broker / CRM export)
 
 ---
 
-## 📊 Model Performance
+## Model performance on a synthetic holdout
 
-| Metric    | Score  |
-|-----------|--------|
-| ROC-AUC   | 0.971  |
-| F1 Score  | 0.978  |
-| Precision | 0.961  |
-| Recall    | 0.996  |
-| Accuracy  | 0.961  |
+**ROC-AUC 0.9491 on 523 generated examples.** The [generator](data/raw/generate_mca_leads.py) assigns `funded = 1` when a noisy weighted score for credit, receivables, bank activity and prior funding exceeds 0.38. The model sees many of the inputs used to construct the target. These results measure how well it recovers that rule. Real outcomes require separate validation.
 
-*Evaluated on 508-merchant held-out test set (20% stratified split).*  
-*High recall is intentional — in MCA, missing a fundable deal is more costly than reviewing a borderline one.*
+**Class imbalance dominates accuracy.** Only 2 of the 523 holdout merchants had a negative label. At the 0.40 evaluation cutoff the model classified every merchant as positive. It missed both negatives and matched the accuracy of always predicting funding. With so few negatives the ranking estimate is unstable. Treat the tiers as an illustration only.
+
+Reproduce the run from the repository root after installing the requirements. The data seed is 2024 and the stratified 80/20 split uses seed 42. The example used Python 3.12 and scikit-learn 1.4.
+
+```bash
+python data/raw/generate_mca_leads.py
+python main.py --full
+python -m json.tool data/output/metrics.json
+```
+
+| Synthetic holdout metric | Result |
+| --- | ---: |
+| ROC-AUC | 0.9491 |
+| F1 | 0.9981 |
+| Precision | 0.9962 |
+| Recall | 1.0000 |
+| Accuracy | 0.9962 |
+
+At a cutoff of 0.40, the confusion matrix contains 521 true positives, 2 false positives, 0 true negatives and 0 false negatives. The operational tier boundaries are configured separately.
 
 ---
 
@@ -158,44 +169,28 @@ mca-lead-scoring/
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/yourhandle/mca-lead-scoring.git
+git clone https://github.com/cajacobs198-lang/mca-lead-scoring.git
 cd mca-lead-scoring
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Generate Sample Data
+### 2. Generate sample data
 
 ```bash
 python data/raw/generate_mca_leads.py
-# ✓ Generated 3,075 MCA leads → data/raw/mca_leads.csv
-# Funded: 81.2% base rate
-# Avg monthly receivables: $72,459
 ```
 
-### 3. Run Full Pipeline
+The raw file includes duplicates. In this run, 3,065 of 3,075 rows (99.7%) had `funded = 1` before cleaning.
+
+### 3. Train and score
 
 ```bash
 python main.py --full
 ```
 
-```
-MCA LEAD SCORING ENGINE — TRAINING PIPELINE
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Ingestion COMPLETE — 2,539 qualified leads (461 hard-declined removed)
-Feature Engineering: 9 derived features added
-Train/test: 2,031 / 508
-Best CV AUC: 0.9650
-  ROC-AUC  : 0.9713
-  F1 Score : 0.9781
-  Precision: 0.9611
-  Recall   : 0.9958
-Model saved → data/output/model.pkl
-
-Tiers — Fundable: 2,354  Review: 55  Decline: 130
-Scored CSV → data/output/mca_leads_scored.csv
-```
+Compare `data/output/metrics.json` with the [synthetic holdout](#model-performance-on-a-synthetic-holdout) above. The scored CSV includes training records, so use the holdout for evaluation.
 
 ### 4. Other Modes
 
@@ -260,21 +255,13 @@ curl -X POST http://localhost:8000/score \
 curl http://localhost:8000/leads/stats
 ```
 
-```json
-{
-  "total_leads": 2539,
-  "tier_breakdown": {"fundable": 2354, "review": 55, "decline": 130},
-  "avg_fund_probability": 0.8812,
-  "avg_monthly_receivables": 72459,
-  "avg_owner_fico": 611.3
-}
-```
+This endpoint summarizes the current scored data, including training rows.
 
 ### 7. Run Tests
 
 ```bash
 pytest
-# 19 passed in 30s — ingestion, features, model, scorer all covered
+# 19 passed — ingestion, features, model, scorer all covered
 ```
 
 ---
@@ -294,8 +281,7 @@ model:
   scoring: "roc_auc" # Optimizes for class-imbalanced data
 ```
 
-All thresholds, feature lists, revenue bins, FICO brackets, and model hyperparameter
-grids are centralized in `configs/pipeline.yaml` — no hardcoded values in logic files.
+The configuration defines tier thresholds, feature lists, revenue bins, FICO brackets and model search parameters. The loader applies additional eligibility filters.
 
 ---
 
@@ -313,7 +299,7 @@ grids are centralized in `configs/pipeline.yaml` — no hardcoded values in logi
 
 ---
 
-## 📤 Sample Output (mca_leads_scored.csv)
+## 📤 Illustrative Output (mca_leads_scored.csv)
 
 | lead_id | business_name | industry | monthly_gross_receivables | owner_fico | mca_position | fund_probability | score_tier |
 |---|---|---|---|---|---|---|---|
